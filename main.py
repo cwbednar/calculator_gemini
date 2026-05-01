@@ -1,7 +1,9 @@
+import argparse
 import os
 
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types
 
 def main():
     load_dotenv()
@@ -13,19 +15,28 @@ def main():
 
     client = genai.Client(api_key=api_key)
 
+    parser = argparse.ArgumentParser(description="Gemini-API")
+    parser.add_argument("user_prompt", type=str, help="User prompt")
+    parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
+    args = parser.parse_args()
+
     model = 'gemini-2.5-flash'
-    contents = "Why is Boot.dev such a great place to learn backend development? Use one paragraph maximum."
+    # contents = "Why is Boot.dev such a great place to learn backend development? Use one paragraph maximum."
+    # contents = args.user_prompt
 
-    content_response = client.models.generate_content(model=model, contents=contents)
+    messages = [types.Content(role="user", parts=[types.Part(text=args.user_prompt)])]
 
-    print(f"User Prompt: {contents}")
+    content_response = client.models.generate_content(model=model, contents=messages)
 
-    if content_response.usage_metadata is not None:
-        print(f"Prompt tokens: {content_response.usage_metadata.prompt_token_count}")
-        print(f"Response tokens: {content_response.usage_metadata.candidates_token_count}")
-    else:
+    if content_response.usage_metadata is None:
         raise RuntimeError("No metadata returned from API call!")
 
+    if args.verbose:
+        if content_response.usage_metadata is not None:
+            print(f"User prompt: {args.user_prompt}")
+            print(f"Prompt tokens: {content_response.usage_metadata.prompt_token_count}")
+            print(f"Response tokens: {content_response.usage_metadata.candidates_token_count}")
+        
     print(content_response.text)
 
 
