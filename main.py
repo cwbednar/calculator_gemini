@@ -6,7 +6,7 @@ from google import genai
 from google.genai import types
 
 from prompts import system_prompt
-from call_function import available_functions
+from call_function import available_functions, call_function
 
 def main():
     load_dotenv()
@@ -27,26 +27,47 @@ def main():
     # contents = "Why is Boot.dev such a great place to learn backend development? Use one paragraph maximum."
     # contents = args.user_prompt
 
-    content_response = client.models.generate_content(
-        model=model, 
-        contents=args.user_prompt, 
-        config=types.GenerateContentConfig(system_instruction=system_prompt, temperature=0, tools=[available_functions])
-    )
+    messages = [types.Content(role="user", parts=[types.Part(text=args.user_prompt)])]
 
-    if content_response.usage_metadata is None:
-        raise RuntimeError("No metadata returned from API call!")
-
-    if args.verbose:
-        if content_response.usage_metadata is not None:
-            print(f"User prompt: {args.user_prompt}")
-            print(f"Prompt tokens: {content_response.usage_metadata.prompt_token_count}")
-            print(f"Response tokens: {content_response.usage_metadata.candidates_token_count}")
+    for _ in range(20):
+        content_response = client.models.generate_content(
+            model=model, 
+            contents=messages, 
+            config=types.GenerateContentConfig(system_instruction=system_prompt, temperature=0, tools=[available_functions])
+        )
         
-    if content_response.function_calls:
-        for function_call in content_response.function_calls:
-            print(f"Calling function: {function_call.name}({function_call.args})")
-    else:
-        print(content_response.text)
+        if content_response.usage_metadata is None:
+            raise RuntimeError("No metadata returned from API call!")
+        
+        for candidate in content_response.candidates:
+            messages.append(candidate.content)
+
+        if args.verbose:
+            if content_response.usage_metadata is not None:
+                print(f"User prompt: {args.user_prompt}")
+                print(f"Prompt tokens: {content_response.usage_metadata.prompt_token_count}")
+                print(f"Response tokens: {content_response.usage_metadata.candidates_token_count}")
+            
+        if content_response.function_calls:
+            function_responses = []
+            for function_call_part in content_response.function_calls:
+                function_call_result = call_function(function_call_part, args.verbose)
+                if len(function_call_result.parts) == 0:
+                    raise ValueError("No response!")
+                elif function_call_result.parts[0].function_response is None:
+                    raise ValueError("No response!")
+                elif function_call_result.parts[0].function_response.response is None:
+                    raise ValueError("No response!")
+                else:
+                    function_responses.append(function_call_result.parts[0])
+                    if args.verbose:
+                        print(function_call_result.parts[0].function_response.response)
+            messages.append(types.Content(role="user", parts=function_responses))
+                        
+                
+        else:
+            print(content_response.text)
+            break
 
 
 if __name__ == "__main__":
